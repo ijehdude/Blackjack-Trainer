@@ -2,25 +2,19 @@ import type { Metadata, Viewport } from "next";
 import { Jost } from "next/font/google";
 import "./globals.css";
 
-// Jost is the closest freely available match to Tw Cen MT
-const jost = Jost({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800", "900"],
-  variable: "--font-jost",
-  display: "swap",
-});
+// The closest freely available match to Tw Cen MT.
+const jost = Jost({ subsets: ["latin"], variable: "--font-jost", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Blackjack Strategy Trainer",
-  description: "Master basic strategy, card counting, and bet sizing",
+  description: "Play blackjack and learn the right play for every hand, with card counting practice.",
 };
 
-// viewport-fit=cover lets us read iOS safe-area insets so content isn't
-// hidden behind the address bar, toolbar, or home indicator.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#1a120e",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

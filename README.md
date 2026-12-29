@@ -1,142 +1,59 @@
 # Blackjack Strategy Trainer
 
-A mobile-first blackjack strategy trainer built with Next.js 14, TypeScript, and Tailwind CSS. Practice basic strategy and learn Hi-Lo card counting — all in a polished casino-green UI.
+Play blackjack and learn the right play for every hand. Every decision is graded as you make it, with the reason and the line of the strategy chart it came from. Built for phones first, and it works on desktop too.
 
----
+## What it does
 
-## Features
+- **Grades every decision**, not just the last one of each hand: hit, stand, double, split, surrender and insurance.
+- **Your strategy card** fills in as you play, so you can see which of the 290 hands you know and which to review. Progress is saved in the browser.
+- **The right chart for your table.** Strategy changes with the number of decks, late surrender and double after split, and so do the grades and the guide.
+- **Card counting practice.** Keep the Hi-Lo count in your head, then tap "Show the count" to check yourself.
+- **Picks up where you left off** after a refresh or a visit to the guide.
 
-- **Basic Strategy Checker** — After every hand, the trainer tells you whether your move was correct and what the optimal play was. Strategy covers hard totals, soft totals, pairs, and late surrender for 6-deck S17 DAS.
-- **Hi-Lo Card Counting** — Running count (RC) and True Count (TC) are displayed live. Cards are tracked accurately through the shoe.
-- **Kelly Criterion Bet Sizing** — Based on the current true count, the trainer suggests a Kelly-adjusted bet size. Appears at the betting screen and in the stats bar when TC ≥ 2.
-- **Stats Dashboard** — Tracks P&L, correct move percentage, and shoe penetration across your session.
-- **Configurable Rules** — Choose 1/2/4/6/8 decks, custom starting stack, late surrender, and double after split (DAS).
+## Table rules
 
----
+| Rule | |
+|---|---|
+| Decks | 1, 2, 4, 6 or 8, shuffled with a quarter of the shoe left |
+| Dealer | Stands on all 17s, checks for blackjack under an ace or ten |
+| Blackjack | Pays 3 to 2 |
+| Insurance | Pays 2 to 1 |
+| Splitting | Any two cards of equal value, up to four hands. Split aces get one card each |
+| Double after split | On or off |
+| Late surrender | On or off |
 
-## Tech Stack
+Insurance is graded against the count: worth taking from a true count of +3 (+2.4 with two decks, +1.4 with one).
 
-- **Framework**: Next.js 14 (App Router)
-- **Language**: TypeScript
-- **Styling**: Tailwind CSS
-- **Deployment**: Vercel (zero-config)
+On a keyboard: `H` hit, `S` stand, `D` double, `P` split, `R` surrender, `Enter` to deal.
 
----
-
-## Project Structure
-
-```
-blackjack-trainer/
-├── app/
-│   ├── globals.css       # Base styles + animations
-│   ├── layout.tsx        # Root layout
-│   └── page.tsx          # Main game controller (state lives here)
-├── components/
-│   ├── SetupScreen.tsx   # Game config screen
-│   ├── BettingScreen.tsx # Chip selection + deal
-│   ├── StatsBar.tsx      # Top bar: stack, P&L, RC/TC, shoe
-│   ├── GameTable.tsx     # Dealer/player hands + action buttons
-│   └── PlayingCard.tsx   # Individual card component
-├── lib/
-│   ├── types.ts          # All TypeScript types
-│   ├── shoe.ts           # Deck building, hand value, Hi-Lo counting
-│   ├── strategy.ts       # Basic strategy chart + Kelly formula
-│   └── gameEngine.ts     # Full game state machine
-└── README.md
-```
-
----
-
-## Local Development
+## Development
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Run dev server
-npm run dev
-
-# 3. Open in browser
-open http://localhost:3000
+npm run dev        # http://localhost:3000
+npm test           # rules engine and strategy charts
+npm run typecheck
+npm run lint
+npm run build
 ```
 
----
+Needs Node 22.12 or later. Built with Next.js, React, TypeScript and Tailwind CSS. Pushing to `main` deploys to Vercel.
 
-## Deploy to Vercel via GitHub
+## How it fits together
 
-### Step 1 — Create a GitHub repo
-
-1. Go to [github.com/new](https://github.com/new)
-2. Name it `blackjack-trainer`, keep it public or private
-3. Click **Create repository**
-
-### Step 2 — Push the code
-
-```bash
-cd blackjack-trainer
-
-# Initialize git
-git init
-git add .
-git commit -m "Initial commit: blackjack strategy trainer"
-
-# Add remote (replace YOUR_USERNAME)
-git remote add origin https://github.com/YOUR_USERNAME/blackjack-trainer.git
-git branch -M main
-git push -u origin main
+```
+lib/
+  cards.ts       Cards, shoe, hand totals, Hi-Lo values
+  strategy.ts    Strategy charts and the best play for a hand
+  explain.ts     Why a play is right
+  game.ts        The rules engine: step(game, action) returns the next game
+  progress.ts    Results for each square of the chart
+  store.ts       App state, saved to localStorage
+components/      The table, betting, setup and strategy card
+app/             The game (/) and the guide (/guide)
+tests/
+  solver.ts      Works out the value of every play from the cards in the shoe
+  charts/        Checks every chart square against the solver
 ```
 
-### Step 3 — Deploy on Vercel
-
-1. Go to [vercel.com](https://vercel.com) and sign in with GitHub
-2. Click **Add New → Project**
-3. Import your `blackjack-trainer` repo
-4. Leave all settings as defaults (Vercel auto-detects Next.js)
-5. Click **Deploy**
-
-That's it. Vercel will give you a URL like `blackjack-trainer.vercel.app`. Every `git push` to `main` triggers a new deployment automatically.
-
----
-
-## Strategy Reference (6-deck, S17, DAS, Late Surrender)
-
-| Hand | vs 2 | vs 3 | vs 4 | vs 5 | vs 6 | vs 7 | vs 8 | vs 9 | vs T | vs A |
-|------|------|------|------|------|------|------|------|------|------|------|
-| Hard 9 | H | D | D | D | D | H | H | H | H | H |
-| Hard 10 | D | D | D | D | D | D | D | D | H | H |
-| Hard 11 | D | D | D | D | D | D | D | D | D | H |
-| Hard 12 | H | H | S | S | S | H | H | H | H | H |
-| Hard 13-16 | S | S | S | S | S | H | H | H | H | H |
-| Hard 15 | S | S | S | S | S | H | H | H | Sur | Sur |
-| Hard 16 | S | S | S | S | S | H | H | Sur | Sur | Sur |
-| Soft 17 (A,6) | H | D | D | D | D | H | H | H | H | H |
-| Soft 18 (A,7) | D | D | D | D | D | S | S | H | H | H |
-| A,A | Sp | Sp | Sp | Sp | Sp | Sp | Sp | Sp | Sp | Sp |
-| 8,8 | Sp | Sp | Sp | Sp | Sp | Sp | Sp | Sp | Sp | Sur |
-
-H=Hit, S=Stand, D=Double, Sp=Split, Sur=Surrender
-
----
-
-## Card Counting (Hi-Lo)
-
-| Cards | Count |
-|-------|-------|
-| 2–6 | +1 |
-| 7–9 | 0 |
-| 10–A | −1 |
-
-**True Count** = Running Count ÷ Decks Remaining
-
-**Kelly Bet** = (TC − 1) × 0.5% edge × stack × 0.5 (half-Kelly), rounded to nearest $25, capped at 8× min bet.
-
----
-
-## Roadmap (future enhancements)
-
-- Strategy deviation hints (Illustrious 18)
-- Insurance suggestion at TC ≥ 3
-- Session history chart
-- Sound effects
-- Split hand strategy tracking
-- Leaderboard via Vercel KV
+The charts are checked, not just typed in. `tests/solver.ts` computes the expected value of each play independently, and the tests fail if any square of any chart recommends something worse than the best one.

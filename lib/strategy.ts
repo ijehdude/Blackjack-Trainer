@@ -1,214 +1,210 @@
-import { Card, PlayerAction } from "./types";
-import { handValue, cardValue } from "./shoe";
+import { handTotal, rankValue, type Card, type Rank } from "./cards";
 
-function dealerIdx(rank: string): number {
-  if (rank === "A") return 9;
-  const v = ["J","Q","K"].includes(rank) ? 10 : parseInt(rank, 10);
-  if (v >= 10) return 8;
-  return v - 2;
+export type Play = "hit" | "stand" | "double" | "split" | "surrender";
+export type Legal = Record<Play, boolean>;
+
+export interface Rules {
+  decks: number;
+  lateSurrender: boolean;
+  doubleAfterSplit: boolean;
 }
 
-const HARD: PlayerAction[][] = [
-  Array(10).fill("hit"),
-  Array(10).fill("hit"),
-  Array(10).fill("hit"),
-  Array(10).fill("hit"),
-  ["hit","double","double","double","double","hit","hit","hit","hit","hit"],
-  ["double","double","double","double","double","double","double","double","hit","hit"],
-  ["double","double","double","double","double","double","double","double","double","hit"],
-  ["hit","hit","stand","stand","stand","hit","hit","hit","hit","hit"],
-  ["stand","stand","stand","stand","stand","hit","hit","hit","hit","hit"],
-  ["stand","stand","stand","stand","stand","hit","hit","hit","hit","hit"],
-  ["stand","stand","stand","stand","stand","hit","hit","hit","surrender","hit"],
-  ["stand","stand","stand","stand","stand","hit","hit","surrender","surrender","surrender"],
-  Array(10).fill("stand"),
-  Array(10).fill("stand"),
-  Array(10).fill("stand"),
-  Array(10).fill("stand"),
-  Array(10).fill("stand"),
-];
+export const DECK_OPTIONS = [1, 2, 4, 6, 8] as const;
+export const DEFAULT_RULES: Rules = { decks: 6, lateSurrender: true, doubleAfterSplit: true };
 
-const SOFT: PlayerAction[][] = [
-  ["hit","hit","hit","double","double","hit","hit","hit","hit","hit"],
-  ["hit","hit","hit","double","double","hit","hit","hit","hit","hit"],
-  ["hit","hit","double","double","double","hit","hit","hit","hit","hit"],
-  ["hit","hit","double","double","double","hit","hit","hit","hit","hit"],
-  ["hit","double","double","double","double","hit","hit","hit","hit","hit"],
-  ["stand","double","double","double","double","stand","stand","hit","hit","hit"],
-  Array(10).fill("stand"),
-  Array(10).fill("stand"),
-];
+export type Group = "hard" | "soft" | "pair";
+/** For example "hard-16", "soft-18" or "pair-8". Aces are "pair-11". */
+export type RowId = `${Group}-${number}`;
 
-const PAIRS: PlayerAction[][] = [
-  ["split","split","split","split","split","split","hit","hit","hit","hit"],
-  ["split","split","split","split","split","split","hit","hit","hit","hit"],
-  ["hit","hit","hit","split","split","hit","hit","hit","hit","hit"],
-  ["double","double","double","double","double","double","double","double","hit","hit"],
-  ["split","split","split","split","split","hit","hit","hit","hit","hit"],
-  ["split","split","split","split","split","split","hit","hit","hit","hit"],
-  ["split","split","split","split","split","split","split","split","split","split"],
-  ["split","split","split","split","split","stand","split","split","stand","stand"],
-  Array(10).fill("stand"),
-  Array(10).fill("split"),
-];
+export interface Cell {
+  play: Play;
+  /** What to do when `play` is not allowed, e.g. doubling on three cards. */
+  otherwise?: Play;
+}
 
-export function getCorrectAction(
-  playerCards: Card[],
-  dealerUpcard: Card,
-  canDouble: boolean,
-  canSplit: boolean,
-  canSurrender: boolean
-): PlayerAction {
-  const di = dealerIdx(dealerUpcard.rank);
-  const { value, soft } = handValue(playerCards);
+export interface ChartRow {
+  id: RowId;
+  group: Group;
+  label: string;
+  cells: Cell[];
+}
 
-  if (canSplit && playerCards.length === 2) {
-    const v1 = cardValue(playerCards[0].rank);
-    const v2 = cardValue(playerCards[1].rank);
-    const r1 = playerCards[0].rank;
-    const r2 = playerCards[1].rank;
-    const isPair = v1 === v2 || (v1 >= 10 && v2 >= 10);
-    if (isPair) {
-      let pairIdx: number;
-      if (r1 === "A" || r2 === "A") pairIdx = 9;
-      else if (v1 >= 10) pairIdx = 8;
-      else pairIdx = v1 - 2;
-      const rec = PAIRS[pairIdx]?.[di] ?? "stand";
-      if (rec === "split" && canSplit) return "split";
-      if (rec === "surrender" && canSurrender) return "surrender";
-      if (rec !== "split") {
-        if (rec === "double" && !canDouble) return "hit";
-        return rec;
-      }
+export type Chart = ChartRow[];
+
+/** Dealer upcards in chart order. */
+export const UPCARDS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "A"] as const;
+
+export function upcardIndex(rank: Rank): number {
+  return rankValue(rank) - 2;
+}
+
+/*
+ * One character per dealer upcard, 2 to ace.
+ *
+ *   H hit    S stand    D double    R surrender (otherwise hit)
+ *   r surrender (otherwise stand)
+ *   P split  p split only if doubling after a split is allowed
+ *   . a pair played as its plain total
+ *
+ * Dealer stands on all 17s and peeks for blackjack. tests/strategy.test.ts
+ * recomputes every cell from the cards in the shoe, so edit with care.
+ */
+type Rows = Record<number, string>;
+interface Source {
+  hard: Rows;
+  soft: Rows;
+  pair: Rows;
+}
+
+const MANY_DECKS: Source = {
+  hard: {
+    17: "SSSSSSSSSS",
+    16: "SSSSSHHRRR",
+    15: "SSSSSHHHRH",
+    14: "SSSSSHHHHH",
+    13: "SSSSSHHHHH",
+    12: "HHSSSHHHHH",
+    11: "DDDDDDDDDH",
+    10: "DDDDDDDDHH",
+    9: "HDDDDHHHHH",
+    8: "HHHHHHHHHH",
+    7: "HHHHHHHHHH",
+  },
+  soft: {
+    20: "SSSSSSSSSS",
+    19: "SSSSSSSSSS",
+    18: "SDDDDSSHHH",
+    17: "HDDDDHHHHH",
+    16: "HHDDDHHHHH",
+    15: "HHDDDHHHHH",
+    14: "HHHDDHHHHH",
+    13: "HHHDDHHHHH",
+  },
+  pair: {
+    11: "PPPPPPPPPP",
+    10: "..........",
+    9: "PPPPP.PP..",
+    8: "PPPPPPPPPP",
+    7: "PPPPPP....",
+    6: "pPPPP.....",
+    5: "..........",
+    4: "...pp.....",
+    3: "ppPPPP....",
+    2: "ppPPPP....",
+  },
+};
+
+const TWO_DECKS: Source = {
+  hard: { ...MANY_DECKS.hard, 16: "SSSSSHHHRR", 11: "DDDDDDDDDD", 9: "DDDDDHHHHH" },
+  soft: MANY_DECKS.soft,
+  pair: { ...MANY_DECKS.pair, 7: "PPPPPPp...", 6: "PPPPPp...." },
+};
+
+const ONE_DECK: Source = {
+  hard: { ...TWO_DECKS.hard, 15: "SSSSSHHHHH", 8: "HHHDDHHHHH" },
+  soft: {
+    20: "SSSSSSSSSS",
+    19: "SSSSDSSSSS",
+    18: "SDDDDSSHHS",
+    17: "DDDDDHHHHH",
+    16: "HHDDDHHHHH",
+    15: "HHDDDHHHHH",
+    14: "HHDDDHHHHH",
+    13: "HHDDDHHHHH",
+  },
+  pair: {
+    ...TWO_DECKS.pair,
+    7: "PPPPPPp.r.",
+    4: "..ppp.....",
+    3: "ppPPPPp...",
+    2: "pPPPPP....",
+  },
+};
+
+const descending = (rows: Rows) =>
+  Object.keys(rows)
+    .map(Number)
+    .sort((a, b) => b - a);
+
+function parseCell(code: string, group: Group, total: number, up: number, rules: Rules, source: Source): Cell {
+  switch (code) {
+    case "H":
+      return { play: "hit" };
+    case "S":
+      return { play: "stand" };
+    case "D":
+      return { play: "double", otherwise: group === "soft" && total >= 18 ? "stand" : "hit" };
+    case "R":
+    case "r": {
+      const otherwise = code === "R" ? "hit" : "stand";
+      return rules.lateSurrender ? { play: "surrender", otherwise } : { play: otherwise };
+    }
+    case "P":
+      return { play: "split" };
+    case "p":
+      if (rules.doubleAfterSplit) return { play: "split" };
+    // falls through: without DAS this pair is played as its total
+    default: {
+      const hard = total * 2;
+      const row = Math.min(17, Math.max(7, hard));
+      return parseCell(source.hard[row][up], "hard", row, up, rules, source);
     }
   }
-
-  if (soft && value >= 13 && value <= 20) {
-    const idx = value - 13;
-    let rec = SOFT[idx]?.[di] ?? "stand";
-    if (rec === "double" && !canDouble) rec = "hit";
-    if (rec === "surrender" && !canSurrender) rec = "hit";
-    return rec;
-  }
-
-  const clampedVal = Math.max(5, Math.min(value, 21));
-  const hardIdx = clampedVal - 5;
-  let rec = HARD[hardIdx]?.[di] ?? "stand";
-  if (rec === "double" && !canDouble) rec = "hit";
-  if (rec === "surrender" && !canSurrender) rec = "hit";
-  return rec;
 }
 
-export function getActionExplanation(
-  playerCards: Card[],
-  dealerUpcard: Card,
-  correctAction: PlayerAction,
-  playerAction: PlayerAction
-): string {
-  const { value, soft } = handValue(playerCards);
-  const dealerVal = cardValue(dealerUpcard.rank);
-  const dealerStr = dealerUpcard.rank === "A" ? "Ace" : `${dealerVal}`;
-  const isWeak = dealerVal >= 2 && dealerVal <= 6;
-  const isMed = dealerVal >= 7 && dealerVal <= 9;
-  const isStrong = dealerVal >= 10;
-
-  const correct = correctAction === playerAction;
-
-  // Pairs
-  if (playerCards.length === 2) {
-    const v1 = cardValue(playerCards[0].rank);
-    const v2 = cardValue(playerCards[1].rank);
-    if (v1 === v2 || (v1 >= 10 && v2 >= 10)) {
-      const r = playerCards[0].rank;
-      if (r === "A") return correct
-        ? "Always split Aces — each Ace gives you a strong starting hand."
-        : "Always split Aces. Each becomes a new hand starting with 11.";
-      if (v1 === 8) return correct
-        ? "Always split 8s — 16 is the worst hand in blackjack."
-        : "Always split 8s. Hard 16 loses more often than two separate 8s.";
-      if (v1 === 5) return correct
-        ? "Never split 5s — treat them as hard 10 and double instead."
-        : "Never split 5s. Hard 10 is powerful; two 5s are not.";
-      if (v1 === 10) return correct
-        ? "Never split 10s — 20 is already a winning hand."
-        : "Never split 10s. You're sitting on 20 — don't break it up.";
-      // Generic split guidance for the remaining pairs (2,3,4,6,7,9).
-      if (correctAction === "split") {
-        return correct
-          ? `Split ${r}s vs dealer ${dealerStr} — two fresh hands beat playing one ${value} against a weak upcard.`
-          : `Split ${r}s vs dealer ${dealerStr}. Against a weak upcard, two new hands win more than one ${value}.`;
-      }
-      // If the correct play is NOT to split (e.g. low pairs vs a strong upcard,
-      // or 9-9 vs 7), fall through to the hard/soft logic below.
-    }
-  }
-
-  // Surrender
-  if (correctAction === "surrender") return correct
-    ? `Surrendering hard ${value} vs dealer ${dealerStr} saves half your bet — you'd lose this more than half the time.`
-    : `Should surrender hard ${value} vs dealer ${dealerStr}. You lose this hand over 50% of the time, so giving up half is the better play.`;
-
-  // Soft hands
-  if (soft && value <= 20) {
-    if (correctAction === "double") return correct
-      ? `Soft ${value} vs dealer ${dealerStr}: Double to squeeze extra value — dealer is weak and you can't bust.`
-      : `Double soft ${value} vs dealer ${dealerStr}. The dealer is likely to bust, and you can't go bust on one card.`;
-    if (correctAction === "stand") return correct
-      ? `Soft 18 vs dealer ${dealerStr}: Standing is correct — hitting risks turning a good hand into a worse one.`
-      : `Stand on soft 18 vs dealer ${dealerStr}. Hitting risks making it worse; 18 already beats many dealer outcomes.`;
-    return correct
-      ? `Soft ${value} vs dealer ${dealerStr}: Hit to improve — you can't bust and need a stronger total.`
-      : `Hit soft ${value} vs dealer ${dealerStr}. You can't bust, and ${value} isn't strong enough to stand on here.`;
-  }
-
-  // Hard hands
-  if (correctAction === "double") return correct
-    ? `Hard ${value} vs dealer ${dealerStr}: Double down — high chance of landing a strong total against a weak dealer.`
-    : `Double hard ${value} vs dealer ${dealerStr}. You're likely to make 18-21, and the dealer is vulnerable.`;
-
-  if (correctAction === "stand") {
-    if (value >= 17) return correct
-      ? `Hard ${value}: Always stand — the risk of busting outweighs any gain from hitting.`
-      : `Stand on hard ${value}. Any card above 4 busts you — it's not worth the risk.`;
-    if (isWeak) return correct
-      ? `Hard ${value} vs dealer ${dealerStr}: Stand and let the dealer bust — they show a weak card (${dealerStr}).`
-      : `Stand on hard ${value} vs dealer ${dealerStr}. Dealer is weak; let them draw into a bust instead of risking your hand.`;
-    return correct
-      ? `Hard ${value} vs dealer ${dealerStr}: Standing is correct here.`
-      : `Stand on hard ${value} vs dealer ${dealerStr} — the math favors protecting your hand.`;
-  }
-
-  if (correctAction === "hit") {
-    if (value <= 11) return correct
-      ? `Hard ${value}: Always hit — you can't bust and need a higher total.`
-      : `Hit hard ${value}. You cannot bust with one card; always take another.`;
-    if (isStrong || isMed) return correct
-      ? `Hard ${value} vs dealer ${dealerStr}: Hit — dealer is too strong to risk standing here.`
-      : `Hit hard ${value} vs dealer ${dealerStr}. Dealer has a strong upcard; standing on ${value} isn't enough.`;
-    return correct
-      ? `Hard ${value} vs dealer ${dealerStr}: Hit is correct here.`
-      : `Hit hard ${value} vs dealer ${dealerStr}. Your total isn't strong enough to stand against this upcard.`;
-  }
-
-  return correct
-    ? "Good play — that's exactly right."
-    : `The correct play is to ${correctAction}.`;
+function rowLabel(group: Group, n: number): string {
+  if (group === "hard") return n === 17 ? "17+" : n === 7 ? "4–7" : String(n);
+  if (group === "soft") return `A,${n - 11}`;
+  return n === 11 ? "A,A" : `${n},${n}`;
 }
 
-export function kellyBet(stack: number, tc: number, minBet: number): number {
-  const edge = (tc - 1) * 0.005;
-  if (edge <= 0) return minBet;
-  const fraction = edge / 2;
-  const rawBet = stack * fraction;
-  const units = Math.min(8, Math.max(1, Math.round(rawBet / minBet)));
-  return units * minBet;
+const chartCache = new Map<string, Chart>();
+
+/** The complete basic strategy chart for a set of table rules. */
+export function chartFor(rules: Rules): Chart {
+  const key = `${Math.min(rules.decks, 4)}|${rules.lateSurrender}|${rules.doubleAfterSplit}`;
+  const cached = chartCache.get(key);
+  if (cached) return cached;
+
+  const source = rules.decks === 1 ? ONE_DECK : rules.decks === 2 ? TWO_DECKS : MANY_DECKS;
+  const chart = (["hard", "soft", "pair"] as const).flatMap((group) =>
+    descending(source[group]).map(
+      (n): ChartRow => ({
+        id: `${group}-${n}`,
+        group,
+        label: rowLabel(group, n),
+        cells: [...source[group][n]].map((code, up) => parseCell(code, group, n, up, rules, source)),
+      }),
+    ),
+  );
+  chartCache.set(key, chart);
+  return chart;
 }
 
-export const DEALER_NAMES = [
-  "Marcus","Diana","Chen","Sofia","Andre","Priya","Luca","Zara",
-  "Omar","Elena","Kai","Nadia","Remi","Yuki","Darius","Isla",
-];
+export function chartRow(rules: Rules, id: RowId): ChartRow {
+  const row = chartFor(rules).find((r) => r.id === id);
+  if (!row) throw new Error(`No chart row ${id}`);
+  return row;
+}
 
-export function randomDealerName(): string {
-  return DEALER_NAMES[Math.floor(Math.random() * DEALER_NAMES.length)];
+export interface Advice {
+  play: Play;
+  /** The chart row consulted, or null for the one hand the chart leaves out (see below). */
+  row: RowId | null;
+}
+
+/** The right play for a hand, given what the player is allowed to do. */
+export function bestPlay(cards: readonly Card[], upcard: Rank, rules: Rules, legal: Legal): Advice {
+  const { value, soft } = handTotal(cards);
+  const up = upcardIndex(upcard);
+
+  let id: RowId;
+  if (legal.split) id = `pair-${rankValue(cards[0].rank)}`;
+  // Two aces that cannot be split, for want of chips: soft 12 is always a hit.
+  else if (soft && value === 12) return { play: "hit", row: null };
+  else if (soft) id = `soft-${Math.min(20, value)}`;
+  else id = `hard-${Math.min(17, Math.max(7, value))}`;
+
+  const cell = chartRow(rules, id).cells[up];
+  return { play: legal[cell.play] ? cell.play : (cell.otherwise ?? "hit"), row: id };
 }
